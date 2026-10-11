@@ -287,6 +287,11 @@ GETs `…/api/pass-challenge`, caches the `techaro.lol-anubis-auth` cookie per h
 once. Streamed requests (the `/relay` CDN pull, `stream=True`) are passed through untouched.
 The cache self-heals: an expired cookie just yields a fresh challenge that gets re-solved. If
 HDRezka bumps Anubis to a GPU/non-`fast` algorithm, `_solve_pow` needs updating.
+**Cookie name drifts:** Anubis v1.27 (HDRezka, Oct 2026) suffixes it per deployment
+(`techaro.lol-anubis-auth-d82da6a5`); matching only the exact name meant every solve "failed"
+and the whole catalogue went empty. `_is_auth_cookie` matches the prefix.
+**Debug builds run `sidecar/server.py`**, never a frozen copy in the bundle (`#if DEBUG` in
+`Sidecar.bundledSidecarExe`): a stale one in DerivedData ignored all source changes.
 
 ## Known gotcha — streaming is IP-gated
 

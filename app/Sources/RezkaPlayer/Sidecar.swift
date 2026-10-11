@@ -73,6 +73,12 @@ final class SidecarManager: ObservableObject {
 
     /// A frozen sidecar binary bundled in the .app (distribution builds), if present.
     private var bundledSidecarExe: String? {
+        #if DEBUG
+        // A Debug build runs the checkout's sidecar whenever it's there. Xcode never refreshes a
+        // frozen copy left in DerivedData, so preferring it silently ran a months-old sidecar
+        // that ignored every source fix (it's how the Anubis cookie rename went unnoticed).
+        if FileManager.default.fileExists(atPath: serverScript) { return nil }
+        #endif
         guard let res = Bundle.main.resourceURL else { return nil }
         let path = res.appendingPathComponent("sidecar/rezka-sidecar/rezka-sidecar").path
         return FileManager.default.isExecutableFile(atPath: path) ? path : nil

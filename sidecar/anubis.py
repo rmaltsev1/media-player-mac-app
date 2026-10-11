@@ -32,6 +32,8 @@ _CHALLENGE_MARKER = b"anubis_challenge"
 _CHALLENGE_RE = re.compile(
     r'id="anubis_challenge"[^>]*>(.*?)</script>', re.S)
 _PASS_PATH = "/.within.website/x/cmd/anubis/api/pass-challenge"
+# Anubis < v1.2x named it exactly this; newer releases (v1.27 on HDRezka since ~Oct 2026)
+# append a per-deployment suffix, e.g. `techaro.lol-anubis-auth-d82da6a5`. Match both.
 _AUTH_COOKIE = "techaro.lol-anubis-auth"
 
 # Per-host cache of solved auth cookies: host -> list[(name, value, domain)].
@@ -69,12 +71,16 @@ def _looks_like_challenge(resp):
     return _CHALLENGE_MARKER in body and b"within.website" in body
 
 
+def _is_auth_cookie(name):
+    return name == _AUTH_COOKIE or name.startswith(_AUTH_COOKIE + "-")
+
+
 def _store_auth(session, host):
     """Snapshot any Anubis auth cookies the session just received, keyed by `host`."""
     cookies = [
         (c.name, c.value, c.domain)
         for c in session.cookies
-        if c.name == _AUTH_COOKIE and c.value
+        if _is_auth_cookie(c.name) and c.value
     ]
     if cookies:
         with _lock:
@@ -121,7 +127,7 @@ def _solve_challenge(session, resp, headers, proxies):
         headers=headers, proxies=proxies, allow_redirects=True, timeout=(15, 60),
     )
     _store_auth(session, urlparse(pass_resp.url).hostname or "")
-    return session.cookies.get(_AUTH_COOKIE) is not None
+    return any(_is_auth_cookie(c.name) and c.value for c in session.cookies)
 
 
 def _patched_request(self, method, url, **kwargs):
