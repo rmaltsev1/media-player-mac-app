@@ -301,6 +301,14 @@ and `/info` work from the same IP — only stream generation/delivery is geo-gat
 `FetchFailed` in a sandbox/CI is usually **not** a code bug; verify from a residential connection or
 via the in-app proxy.
 
+## Known gotcha — premium qualities are 1-minute clips
+
+Without HDRezka Premium, `1080p Ultra` / `2K` / `4K` still come back as working links — to a
+~60 s preview clip (The Handmaiden: 60 s / 8 MB vs 2.7 GB for 1080p). Nothing marks them, and a
+preferred quality of "1080p Ultra" made Play look like it only had a trailer. `server._drop_preview_clips`
+sizes each quality with a 1-byte Range request (parallel, 2.5 s deadline; unknown = kept) and drops
+any under 64 MB *and* under 5% of the largest. Premium accounts get full files, which pass.
+
 ## Packaging & distribution
 
 - `scripts/build-sidecar.sh` — PyInstaller **onedir** freeze of the sidecar (onefile was ~7s

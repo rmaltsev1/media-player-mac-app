@@ -32,7 +32,7 @@ import sys
 import threading
 import time
 import traceback
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urljoin, urlparse, parse_qs
 
@@ -439,9 +439,57 @@ def _stream_payload(stream):
         "episode": stream.episode,
         "translatorId": stream.translator_id,
         # {"360p": [url, ...], "720p": [...], ...}
-        "videos": stream.videos,
+        "videos": _drop_preview_clips(stream.videos),
         "subtitles": subs,
     }
+
+
+# A quality an account isn't entitled to (typically "1080p Ultra" without HDRezka Premium) still
+# gets a working link, but to a ~1-minute preview clip: The Handmaiden's Ultra link was 60 s /
+# 8 MB next to a 2 h 19 min, 2.7 GB 1080p. Nothing in the response marks it, and the app's
+# preferred quality picks it, so the player showed what looked like a trailer. A clip is a tiny
+# fraction of the real file's size, so size every quality (one Range byte each, in parallel —
+# under a short deadline) and drop the clips.
+PREVIEW_MAX_BYTES = 64 * 1024 * 1024
+PREVIEW_MAX_RATIO = 0.05
+PREVIEW_CHECK_SECONDS = 2.5
+
+
+def _remote_size(url):
+    """Total size of a CDN file from a 1-byte Range request, or None if it can't be had."""
+    try:
+        r = requests.get(url, headers={**RELAY_HEADERS, "Range": "bytes=0-0"}, proxies=PROXY,
+                         stream=True, allow_redirects=True, timeout=(3, 4))
+        try:
+            total = (r.headers.get("Content-Range") or "").rpartition("/")[2]
+            return int(total) if total.isdigit() else None
+        finally:
+            r.close()
+    except Exception:
+        return None
+
+
+def _drop_preview_clips(videos):
+    if not videos or len(videos) < 2:
+        return videos
+    firsts = {q: urls[0] for q, urls in videos.items() if urls}
+    # Bounded: a CDN node that stalls (seen: one quality hanging ~15 s) must not hold up Play.
+    # Anything unanswered by the deadline counts as unknown and is kept.
+    pool = ThreadPoolExecutor(max_workers=len(firsts))
+    futs = {q: pool.submit(_remote_size, u) for q, u in firsts.items()}
+    wait(futs.values(), timeout=PREVIEW_CHECK_SECONDS)
+    pool.shutdown(wait=False)
+    sizes = {q: f.result() if f.done() else None for q, f in futs.items()}
+    known = [s for s in sizes.values() if s]
+    if not known:
+        return videos
+    biggest = max(known)
+    clips = {q for q, s in sizes.items()
+             if s and s < PREVIEW_MAX_BYTES and s < biggest * PREVIEW_MAX_RATIO}
+    if clips and len(clips) < len(videos):
+        print(f"[sidecar] dropped preview-clip qualities: {sorted(clips)}", file=sys.stderr, flush=True)
+        return {q: urls for q, urls in videos.items() if q not in clips}
+    return videos
 
 
 def h_login(body):
